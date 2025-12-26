@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coincheck AI Analyst - 市場分析＆トレード推奨</title>
+    
+    <!-- Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    
+    <!-- Fonts & Styles -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap');
+        
+        body { font-family: 'Inter', 'Noto Sans JP', sans-serif; background-color: #f8fafc; color: #1e293b; }
+        .app-container { max-width: 1200px; margin: 0 auto; width: 100%; padding: 1rem; }
+        
+        /* Splash Screen */
+        .splash-screen { position: fixed; inset: 0; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; }
+        .splash-screen.hidden { display: none; }
+        
+        /* Loading Overlay */
+        .loading-overlay { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(4px); position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .loading-overlay.hidden { display: none; }
+
+        /* Advice Styles */
+        .advice-buy { border-color: #4f46e5; background: #eef2ff; }
+        .advice-wait { border-color: #64748b; background: #f8fafc; }
+        .advice-alert { border-color: #ef4444; background: #fef2f2; }
+        
+        /* Markdown */
+        .prose-ai h3 { margin-top: 1.5em; margin-bottom: 0.5em; font-weight: 800; color: #4f46e5; border-bottom: 2px solid #e0e7ff; padding-bottom: 4px; }
+        .prose-ai ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
+        .prose-ai p { margin-bottom: 0.8em; line-height: 1.7; }
+        .prose-ai strong, .prose-ai b { background: linear-gradient(transparent 60%, #fde047 60%); color: #0f172a; font-weight: 800; padding: 0 2px; }
+        .grounding-source { font-size: 0.7rem; color: #64748b; background: #f1f5f9; padding: 2px 6px; border-radius: 4px; margin-right: 4px; }
+
+        /* Table */
+        .sortable-header { cursor: pointer; user-select: none; }
+        .sortable-header:hover { background-color: #f1f5f9; }
+        .sort-icon { display: inline-block; width: 12px; opacity: 0.3; }
+        .sort-asc .sort-icon { opacity: 1; transform: rotate(180deg); }
+        .sort-desc .sort-icon { opacity: 1; }
+    </style>
+</head>
+<body>
+
+    <!-- Splash Screen (API Key Input) -->
+    <div id="initialSplash" class="splash-screen">
+        <div class="bg-white text-slate-800 p-8 rounded-2xl shadow-2xl max-w-md w-full text-center">
+            <div class="mb-6 flex justify-center">
+                <div class="bg-emerald-100 p-4 rounded-full">
+                    <i data-lucide="brain-circuit" class="w-10 h-10 text-emerald-600"></i>
+                </div>
+            </div>
+            <h1 class="text-2xl font-extrabold mb-2">Coincheck AI Analyst</h1>
+            <p class="text-slate-500 text-sm mb-6">AIファンダメンタルズ分析と数理モデルによる<br>暗号資産トレード支援ツール</p>
+            
+            <div class="text-left mb-4">
+                <label class="block text-xs font-bold text-slate-600 mb-1">Gemini API Key (任意)</label>
+                <input type="password" id="inputApiKey" class="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all" placeholder="AI Studioのキーを入力 (Canvas環境は空でOK)">
+                <p class="text-[10px] text-slate-400 mt-1">※ 入力がない場合、環境設定のキーを使用します。</p>
+            </div>
+
+            <button id="btnStartApp" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-lg shadow-lg transition-transform active:scale-95 flex items-center justify-center gap-2">
+                <span>分析を開始する</span>
+                <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Header -->
+    <header id="appHeader" class="bg-white/90 backdrop-blur border-b border-slate-200 sticky top-0 z-40 hidden">
+        <div class="max-w-[1200px] mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i data-lucide="activity" class="text-emerald-600 w-5 h-5"></i>
+                <h1 class="font-bold text-slate-700">Coincheck AI Analyst</h1>
+            </div>
+            <div class="flex gap-2">
+                <button id="btnExportJsonHeader" class="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-md text-xs font-bold transition-all shadow-sm">
+                    <i data-lucide="file-json" class="w-3.5 h-3.5"></i><span>JSON保存</span>
+                </button>
+                <button onclick="window.location.reload()" class="text-xs text-slate-500 hover:text-slate-800 flex items-center gap-1 px-3">
+                    <i data-lucide="log-out" class="w-3 h-3"></i> リセット
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main id="mainContent" class="app-container hidden space-y-8">
+        
+        <!-- 1. AI Fundamental Analysis -->
+        <section class="bg-white rounded-xl border border-purple-200 shadow-lg overflow-hidden relative">
+            <div class="bg-gradient-to-r from-purple-600 to-indigo-600 px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white/20 p-2 rounded-lg"><i data-lucide="newspaper" class="w-5 h-5"></i></div>
+                    <div>
+                        <h2 class="text-lg font-bold">AI ファンダメンタルズ分析</h2>
+                        <p class="text-xs text-purple-100 opacity-90">最新ニュースとマクロ環境に基づく市場予測レポート</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button id="btnFundCopy" class="hidden bg-white/20 hover:bg-white/30 text-white text-[10px] px-3 py-1.5 rounded flex items-center gap-1 transition-colors">
+                        <i data-lucide="copy" class="w-3 h-3"></i> 画像コピー
+                    </button>
+                    <button id="btnFundSave" class="hidden bg-white/20 hover:bg-white/30 text-white text-[10px] px-3 py-1.5 rounded flex items-center gap-1 transition-colors">
+                        <i data-lucide="image" class="w-3 h-3"></i> 画像保存
+                    </button>
+                    <button id="btnRunFundamental" class="bg-white text-purple-600 hover:bg-purple-50 font-bold py-2 px-4 rounded-lg text-sm shadow transition-all flex items-center gap-2 active:scale-95 ml-2">
+                        <i data-lucide="search" class="w-4 h-4"></i> 最新分析を実行
+                    </button>
+                </div>
+            </div>
+            
+            <div class="p-6 relative min-h-[150px]">
+                <!-- Loading -->
+                <div id="fundLoading" class="hidden absolute inset-0 bg-white/90 flex flex-col items-center justify-center z-10">
+                    <div class="animate-spin rounded-full h-8 w-8 border-4 border-purple-600 border-t-transparent mb-2"></div>
+                    <p class="text-sm text-purple-600 font-bold">AIが最新ニュースを検索・分析中...</p>
+                </div>
+
+                <!-- Capture Area -->
+                <div id="fundamentalCaptureArea" class="bg-white p-2 rounded-lg">
+                    <!-- Content -->
+                    <div id="fundContent" class="hidden">
+                        <div class="flex items-center gap-2 mb-4 text-xs text-slate-400 border-b border-slate-100 pb-2">
+                            <i data-lucide="clock" class="w-3 h-3"></i> <span id="fundDate"></span>
+                            <span class="ml-auto bg-purple-100 text-purple-700 px-2 py-0.5 rounded flex items-center gap-1"><i data-lucide="globe" class="w-3 h-3"></i> Google Search Grounding</span>
+                        </div>
+                        <div id="fundBody" class="prose-ai text-sm text-slate-700 leading-relaxed"></div>
+                        <div id="fundSources" class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <!-- Empty State -->
+                    <div id="fundEmpty" class="py-8 text-center text-slate-400">
+                        <i data-lucide="rss" class="w-12 h-12 mx-auto mb-2 opacity-20"></i>
+                        <p>ボタンを押して、直近の市場環境レポートを取得してください</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. Market Advice Engine -->
+        <section class="bg-white rounded-xl border border-slate-200 shadow-lg overflow-hidden">
+            <div class="bg-slate-800 px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-white">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white/20 p-2 rounded-lg"><i data-lucide="bar-chart-2" class="w-5 h-5 text-emerald-400"></i></div>
+                    <div>
+                        <h2 class="text-lg font-bold">全通貨トレード推奨スキャナー</h2>
+                        <p class="text-xs text-slate-400">数理モデルによる期待値シミュレーション (Coincheck取扱銘柄)</p>
+                    </div>
+                </div>
+                <button id="btnRunAdvice" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded-lg text-sm shadow transition-all flex items-center gap-2 active:scale-95">
+                    <i data-lucide="play" class="w-4 h-4"></i> スキャン実行
+                </button>
+            </div>
+
+            <div class="p-6 relative">
+                <!-- Advice Loading -->
+                <div id="scanLoading" class="hidden absolute inset-0 bg-white/95 z-20 flex flex-col items-center justify-center rounded-b-xl">
+                    <div class="w-64">
+                        <div class="flex justify-between text-xs text-slate-500 mb-1">
+                            <span>Scanning Market Data...</span>
+                            <span id="scanProgressText">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div id="scanProgressBar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-4">API制限を考慮し、順次データを取得・計算しています</p>
+                </div>
+
+                <!-- Result Container -->
+                <div id="adviceResultContainer" class="hidden">
+                    <div class="flex items-center justify-between border-b pb-2 mb-4">
+                        <div class="flex items-center gap-2 text-slate-800 font-bold">
+                            <i data-lucide="star" class="w-5 h-5 text-yellow-500 fill-yellow-500"></i>
+                            <span>AI推奨 & シミュレーション結果</span>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="btnAdviceCopy" class="text-[10px] bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded flex items-center gap-1 transition-colors">
+                                <i data-lucide="copy" class="w-3 h-3"></i> 画像コピー
+                            </button>
+                            <button id="btnAdviceSave" class="text-[10px] bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-1.5 rounded flex items-center gap-1 transition-colors">
+                                <i data-lucide="image" class="w-3 h-3"></i> 画像保存
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- WRAPPER FOR CAPTURE (Includes Top Pick, Simulation, and Table) -->
+                    <div id="adviceCaptureArea" class="bg-white p-4 rounded-xl border border-transparent"> 
+                        <!-- Top Pick Section -->
+                        <div id="topPickSection" class="space-y-6 mb-8">
+                            <!-- Main Advice Card -->
+                            <div id="mainAdviceCard" class="bg-white border rounded-xl p-6 shadow-sm flex flex-col md:flex-row gap-6 items-start transition-colors advice-wait">
+                                <div class="flex-1 w-full">
+                                    <div class="flex items-center gap-2 mb-2">
+                                        <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Recommended Action</span>
+                                        <span id="adviceDate" class="text-xs text-slate-400"></span>
+                                    </div>
+                                    <div class="flex items-baseline gap-3 mb-4">
+                                        <h3 id="adviceAction" class="text-4xl font-extrabold text-slate-800">NO_TRADE</h3>
+                                        <span id="adviceTarget" class="text-2xl font-semibold text-slate-600"></span>
+                                    </div>
+                                    <p id="adviceReasonMain" class="text-sm text-slate-600 mb-4 leading-relaxed"></p>
+                                    <div class="grid grid-cols-2 gap-2 text-xs">
+                                        <div class="bg-white/60 p-2 rounded border border-slate-200"><span class="block text-slate-400">市場レジーム</span><span id="marketRegime" class="font-bold text-slate-700">-</span></div>
+                                        <div class="bg-white/60 p-2 rounded border border-slate-200"><span class="block text-slate-400">推奨配分 (w_max)</span><span id="adviceAllocation" class="font-bold text-slate-700">-</span></div>
+                                    </div>
+                                </div>
+                                <div class="flex-1 w-full bg-slate-50/50 rounded-lg p-4 border border-slate-100 text-xs">
+                                    <h4 class="font-bold text-slate-700 mb-3 border-b border-slate-200 pb-1">判断ロジック詳細 (Metrics)</h4>
+                                    <div class="space-y-2 font-mono">
+                                        <div class="flex justify-between"><span>期待リターン (μ_adj):</span> <span id="metricMu" class="font-bold">-</span></div>
+                                        <div class="flex justify-between"><span>リスク (σ):</span> <span id="metricSigma" class="font-mono">-</span></div>
+                                        <div class="flex justify-between"><span>推定コスト (κ_adj):</span> <span id="metricKappa" class="text-red-500 font-bold">-</span></div>
+                                        <div class="flex justify-between pt-1 border-t border-slate-200"><span>参入スコア:</span> <span id="metricScoreEnter" class="font-bold">-</span></div>
+                                    </div>
+                                    <div class="mt-4 pt-2 border-t border-slate-200">
+                                        <span class="block text-slate-500 mb-1">判定タグ:</span>
+                                        <div id="adviceTags" class="flex flex-wrap gap-1"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Simulation & Comparison Section -->
+                            <div id="simulationSection" class="bg-white border border-slate-200 rounded-xl p-6 shadow-sm mt-6">
+                                <h4 class="text-sm font-bold text-slate-700 mb-4 flex items-center gap-2">
+                                    <i data-lucide="scale" class="w-4 h-4 text-indigo-500"></i>
+                                    行動シミュレーション (1週間後の資産価値予測)
+                                </h4>
+                                <p class="text-xs text-slate-500 mb-4">
+                                    現在の資産評価額を「100」とした場合の比較です。<br>
+                                    <span class="inline-block w-2 h-2 bg-indigo-500 rounded-full mr-1"></span>Action: 推奨行動をとった場合（コスト支払後）<br>
+                                    <span class="inline-block w-2 h-2 bg-slate-400 rounded-full mr-1"></span>No Action: 現状維持した場合
+                                </p>
+                                
+                                <div class="h-[240px] w-full">
+                                    <canvas id="simChart"></canvas>
+                                </div>
+                                
+                                <div class="grid grid-cols-2 gap-4 mt-4 text-xs text-center">
+                                    <div class="p-2 rounded bg-indigo-50 border border-indigo-100">
+                                        <span class="block font-bold text-indigo-700 mb-1">Action (推奨)</span>
+                                        <span id="simActionMean" class="text-lg font-bold">-</span>
+                                        <span class="block text-indigo-400 text-[10px]">期待値 (中央値)</span>
+                                    </div>
+                                    <div class="p-2 rounded bg-slate-50 border border-slate-200">
+                                        <span class="block font-bold text-slate-600 mb-1">No Action (維持)</span>
+                                        <span id="simNoActionMean" class="text-lg font-bold">-</span>
+                                        <span class="block text-slate-400 text-[10px]">期待値 (中央値)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2.2 Full Table -->
+                        <div class="overflow-x-auto">
+                            <div class="flex justify-between items-end mb-2">
+                                <h4 class="text-sm font-bold text-slate-700">全銘柄スコア一覧</h4>
+                                <span class="text-xs text-slate-400">ヘッダーをクリックしてソート</span>
+                            </div>
+                            <table class="w-full text-xs text-left text-slate-500">
+                                <thead class="text-xs text-slate-700 uppercase bg-slate-50 border-b">
+                                    <tr>
+                                        <th class="px-3 py-3 sortable-header w-[80px]" data-key="symbol">銘柄 <i data-lucide="chevrons-up-down" class="sort-icon inline w-3"></i></th>
+                                        <th class="px-3 py-3 sortable-header w-[100px]" data-key="price">現在値 <i data-lucide="chevrons-up-down" class="sort-icon inline w-3"></i></th>
+                                        <th class="px-3 py-3 w-[120px]">トレンド(7D)</th>
+                                        <th class="px-3 py-3 sortable-header w-[100px]" data-key="pred">7日後予測 <i data-lucide="chevrons-up-down" class="sort-icon inline w-3"></i></th>
+                                        <th class="px-3 py-3 sortable-header w-[80px]" data-key="kappa">コスト(κ) <i data-lucide="chevrons-up-down" class="sort-icon inline w-3"></i></th>
+                                        <th class="px-3 py-3 sortable-header w-[80px]" data-key="score">スコア <i data-lucide="chevrons-up-down" class="sort-icon inline w-3"></i></th>
+                                        <th class="px-3 py-3 w-[80px]">判定</th>
+                                        <th class="px-3 py-3">備考 (除外理由など)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="scanTableBody" class="bg-white divide-y divide-slate-100">
+                                    <tr><td colspan="8" class="text-center py-8 text-slate-400">ボタンを押してスキャンを実行してください</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div> <!-- End of Capture Area -->
+                </div>
+
+                <!-- Tips Accordion -->
+                <div class="border border-slate-200 rounded-lg overflow-hidden mt-6">
+                    <button onclick="document.getElementById('tipsBody').classList.toggle('hidden')" class="w-full px-4 py-3 bg-slate-50 text-left text-xs font-bold text-slate-600 flex justify-between hover:bg-slate-100">
+                        <span><i data-lucide="info" class="w-3 h-3 inline mr-1"></i> 計算ロジック・用語の定義</span>
+                        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                    </button>
+                    <div id="tipsBody" class="hidden p-5 bg-white text-xs text-slate-600 space-y-4 border-t border-slate-200">
+                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <h5 class="font-bold text-slate-800 mb-2">📊 変数定義</h5>
+                                <ul class="space-y-2">
+                                    <li><b>μ (Mu):</b> 期待リターン。過去のトレンドから予測される上昇率。</li>
+                                    <li><b>σ (Sigma):</b> リスク（ボラティリティ）。価格変動の激しさ。</li>
+                                    <li><b>κ (Kappa):</b> 推定コスト。Coincheck販売所のスプレッド（約3〜6%）をボラティリティに応じて動的に設定。</li>
+                                    <li><b>スコア:</b> <code>μ - κ</code>。コストを支払っても利益が出るか？の指標。</li>
+                                </ul>
+                            </div>
+                            <div>
+                                <h5 class="font-bold text-slate-800 mb-2">🚦 判定条件</h5>
+                                <ul class="space-y-2">
+                                    <li><b>BUY候補:</b> スコアがプラスかつ、リスクに対して十分なリターンが見込める場合。</li>
+                                    <li><b>除外 (期待値不足):</b> コスト負けする可能性が高い。</li>
+                                    <li><b>除外 (リスク過大):</b> 95%予測区間の下限が -15% を超える暴落リスクがある場合。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- Configuration & Constants ---
+        const apiKey = ""; // System default
+        let manualApiKey = ""; // User input
+
+        const COIN_LIST = [
+            {id: 'bitcoin', sym: 'BTC'}, {id: 'ethereum', sym: 'ETH'}, {id: 'ripple', sym: 'XRP'},
+            {id: 'ethereum-classic', sym: 'ETC'}, {id: 'lisk', sym: 'LSK'}, {id: 'nem', sym: 'XEM'},
+            {id: 'litecoin', sym: 'LTC'}, {id: 'bitcoin-cash', sym: 'BCH'}, {id: 'monacoin', sym: 'MONA'},
+            {id: 'stellar', sym: 'XLM'}, {id: 'qtum', sym: 'QTUM'}, {id: 'basic-attention-token', sym: 'BAT'},
+            {id: 'iostoken', sym: 'IOST'}, {id: 'enjincoin', sym: 'ENJ'}, {id: 'the-sandbox', sym: 'SAND'},
+            {id: 'polkadot', sym: 'DOT'}, {id: 'chainlink', sym: 'LINK'}, {id: 'matic-network', sym: 'MATIC'},
+            {id: 'avalanche-2', sym: 'AVAX'}, {id: 'shiba-inu', sym: 'SHIB'}, {id: 'solana', sym: 'SOL'}
+        ];
+
+        // Parameters
+        const PARAMS = {
+            sim_days: 7,
+            sim_runs: 1000,
+            base_spread: 0.04, // 4% base spread for Sales office
+            z_score: 0.52,     // Win probability threshold
+            max_loss: -0.15    // Max drawdown tolerance
+        };
+
+        let scanData = [];
+        let miniCharts = {};
+        let simChartInstance = null;
+        let latestAdviceLog = null;
+
+        // --- App Initialization ---
+        window.onload = () => {
+            lucide.createIcons();
+            
+            // Splash Logic
+            const btnStart = document.getElementById('btnStartApp');
+            if(btnStart) {
+                btnStart.addEventListener('click', () => {
+                    const keyInput = document.getElementById('inputApiKey');
+                    const key = keyInput ? keyInput.value.trim() : "";
+                    if(key) manualApiKey = key;
+                    
+                    document.getElementById('initialSplash').classList.add('hidden');
+                    document.getElementById('appHeader').classList.remove('hidden');
+                    document.getElementById('mainContent').classList.remove('hidden');
+                });
+            }
+
+            // Buttons
+            const btnFund = document.getElementById('btnRunFundamental');
+            if(btnFund) btnFund.addEventListener('click', runFundamentalAnalysis);
+            
+            const btnAdvice = document.getElementById('btnRunAdvice');
+            if(btnAdvice) btnAdvice.addEventListener('click', runMarketScan);
+
+            const btnExport = document.getElementById('btnExportJsonHeader');
+            if(btnExport) btnExport.addEventListener('click', exportJSON);
+            
+            const btnDownload = document.getElementById('downloadAdviceJson');
+            if(btnDownload) btnDownload.addEventListener('click', downloadLog);
+            
+            // New Image Buttons - with safety
+            const btnCopy = document.getElementById('btnAdviceCopy');
+            if(btnCopy) btnCopy.addEventListener('click', () => copyImageToClipboard(btnCopy, 'adviceCaptureArea'));
+            
+            const btnSaveImg = document.getElementById('btnAdviceSave');
+            if(btnSaveImg) btnSaveImg.addEventListener('click', () => saveAsImage('adviceCaptureArea', 'Advice_Report'));
+            
+            // Image Buttons (Fundamental)
+            const btnFundCopy = document.getElementById('btnFundCopy');
+            if(btnFundCopy) btnFundCopy.addEventListener('click', () => copyImageToClipboard(btnFundCopy, 'fundamentalCaptureArea'));
+            
+            const btnFundSave = document.getElementById('btnFundSave');
+            if(btnFundSave) btnFundSave.addEventListener('click', () => saveAsImage('fundamentalCaptureArea', 'Fundamental_Report'));
+
+            // Sorting
+            document.querySelectorAll('.sortable-header').forEach(th => {
+                th.addEventListener('click', () => {
+                    const key = th.dataset.key;
+                    const asc = th.classList.toggle('asc');
+                    
+                    // Reset Icons
+                    document.querySelectorAll('.sortable-header').forEach(h => {
+                         h.classList.remove('sort-asc', 'sort-desc'); 
+                         const icon = h.querySelector('.sort-icon');
+                         if(icon) icon.style.opacity = 0.3;
+                    });
+                    
+                    th.classList.add(asc ? 'sort-asc' : 'sort-desc');
+                    const activeIcon = th.querySelector('.sort-icon');
+                    if(activeIcon) activeIcon.style.opacity = 1;
+
+                    sortScanTable(key, asc);
+                });
+            });
+        };
+
+        // --- 1. Fundamental Analysis ---
+        async function runFundamentalAnalysis() {
+            const finalKey = manualApiKey || apiKey;
+            
+            const btn = document.getElementById('btnRunFundamental');
+            const loading = document.getElementById('fundLoading');
+            const content = document.getElementById('fundContent');
+            const empty = document.getElementById('fundEmpty');
+            const btnCopy = document.getElementById('btnFundCopy');
+            const btnSave = document.getElementById('btnFundSave');
+
+            btn.disabled = true;
+            loading.classList.remove('hidden');
+            content.classList.add('hidden');
+            empty.classList.add('hidden');
+            btnCopy.classList.add('hidden');
+            btnSave.classList.add('hidden');
+
+            const today = new Date().toLocaleDateString('ja-JP');
+            safeSetText('fundDate', today);
+
+            const prompt = `
+            あなたはプロの暗号資産アナリストです。本日(${today})を基準に、
+            直近1週間以内の重要なニュースをGoogle検索し、市場のマクロ環境レポートを作成してください。
+            
+            対象: BTC, ETH, 米国経済指標(金利, CPI), 規制動向
+            
+            ## 出力フォーマット (Markdown)
+            ### 【AI総括: 買い時 / 様子見 / 警戒】
+            結論と理由を2行で。重要な語句は太字。
+
+            ### 【主要ニュース】
+            * (日付) **タイトル**: 要約
+
+            ### 【マクロ環境分析】
+            経済指標や規制が市場に与える影響（追い風/向かい風）を、初心者にもわかる因果関係（例: 金利上昇→リスク資産売り）を含めて解説。
+
+            ### 【短期予測】
+            今後1週間のトレンド予測。
+            `;
+
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${finalKey}`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        contents: [{parts: [{text: prompt}]}],
+                        tools: [{google_search: {}}]
+                    })
+                });
+                
+                if(!res.ok) throw new Error("API Request Failed. Key might be missing or invalid.");
+
+                const data = await res.json();
+                const md = data.candidates?.[0]?.content?.parts?.[0]?.text || "エラー: 分析できませんでした。";
+                
+                const bodyEl = document.getElementById('fundBody');
+                if(bodyEl) bodyEl.innerHTML = marked.parse(md);
+                
+                // Sources
+                const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+                const sourcesHtml = chunks.map(c => 
+                    c.web ? `<a href="${c.web.uri}" target="_blank" class="grounding-source hover:underline">${c.web.title.slice(0,20)}...</a>` : ''
+                ).join('');
+                
+                const srcEl = document.getElementById('fundSources');
+                if(srcEl) srcEl.innerHTML = sourcesHtml ? `<span class="text-xs text-slate-400">Sources:</span> ${sourcesHtml}` : '';
+
+                content.classList.remove('hidden');
+                btnCopy.classList.remove('hidden');
+                btnSave.classList.remove('hidden');
+
+            } catch(e) {
+                alert("AI分析エラー: " + e.message + "\nAPIキーを確認してください。");
+                empty.classList.remove('hidden');
+            } finally {
+                loading.classList.add('hidden');
+                btn.disabled = false;
+            }
+        }
+
+        // --- 2. Market Scan & Simulation ---
+        async function runMarketScan() {
+            const btn = document.getElementById('btnRunAdvice');
+            const loading = document.getElementById('scanLoading');
+            const pBar = document.getElementById('scanProgressBar');
+            const pText = document.getElementById('scanProgressText');
+            const resultContainer = document.getElementById('adviceResultContainer');
+            const card = document.getElementById('mainAdviceCard');
+            
+            btn.disabled = true;
+            loading.classList.remove('hidden');
+            resultContainer.classList.add('hidden');
+            
+            // Clear Charts
+            Object.values(miniCharts).forEach(c => c.destroy());
+            miniCharts = {};
+
+            scanData = [];
+            
+            for(let i=0; i<COIN_LIST.length; i++) {
+                const coin = COIN_LIST[i];
+                const pct = Math.round(((i)/COIN_LIST.length)*100);
+                if(pBar) pBar.style.width = pct + '%';
+                if(pText) pText.innerText = `${coin.sym} 取得中...`;
+
+                // Rate limit delay
+                if(i > 0) await new Promise(r => setTimeout(r, 400));
+
+                const data = await fetchHistory(coin.sym);
+                if(data) {
+                    const analysis = analyzeCoin(coin, data);
+                    scanData.push(analysis);
+                }
+            }
+            
+            if(pBar) pBar.style.width = '100%';
+            loading.classList.add('hidden');
+            btn.disabled = false;
+            
+            // Sort by score desc initially
+            scanData.sort((a,b) => b.score - a.score);
+
+            resultContainer.classList.remove('hidden');
+            renderScanTable(scanData);
+            
+            const best = renderTopPick(scanData);
+            if(best && card) {
+                // Remove old classes
+                card.classList.remove('advice-buy', 'advice-wait', 'advice-alert');
+                // Add new class based on action
+                const style = getActionStyle(best.isCandidate ? 'BUY' : 'NO_TRADE');
+                card.classList.add(style);
+            }
+
+            latestAdviceLog = { date: new Date(), data: scanData };
+        }
+
+        async function fetchHistory(sym) {
+            try {
+                const res = await fetch(`https://min-api.cryptocompare.com/data/v2/histoday?fsym=${sym}&tsym=JPY&limit=365`);
+                const json = await res.json();
+                if(json.Response !== 'Success') return null;
+                const prices = json.Data.Data.map(d => d.close);
+                return { prices, lastClose: prices[prices.length-1] };
+            } catch { return null; }
+        }
+
+        function analyzeCoin(coin, data) {
+            const prices = data.prices;
+            const P0 = data.lastClose;
+            
+            // 1. Calculate Volatility (Daily)
+            const returns = [];
+            for(let i=1; i<prices.length; i++) returns.push(Math.log(prices[i]/prices[i-1]));
+            const meanRet = returns.reduce((a,b)=>a+b,0)/returns.length;
+            const variance = returns.reduce((a,b)=>a+Math.pow(b-meanRet,2),0)/returns.length;
+            const vol = Math.sqrt(variance);
+            const drift = meanRet - (variance/2);
+
+            // 2. Monte Carlo Simulation (7 days)
+            const runs = PARAMS.sim_runs;
+            const days = PARAMS.sim_days;
+            const finals = [];
+            const forecastLine = [P0];
+            
+            // Mean path
+            for(let t=1; t<=days; t++) forecastLine.push(P0 * Math.exp(drift * t));
+
+            for(let r=0; r<runs; r++) {
+                let p = P0;
+                for(let t=0; t<days; t++) {
+                    const z = Math.sqrt(-2*Math.log(Math.random())) * Math.cos(2*Math.PI*Math.random());
+                    p = p * Math.exp(drift + vol * z);
+                }
+                finals.push(p);
+            }
+            finals.sort((a,b)=>a-b);
+            const P_L = finals[Math.floor(runs*0.025)];
+            const P_U = finals[Math.floor(runs*0.975)];
+            const P_Mean = finals.reduce((a,b)=>a+b,0)/runs;
+
+            // 3. Metrics
+            const rL = Math.log(P_L/P0);
+            const mu = Math.log(P_Mean/P0); // Expected return
+            const sig = (Math.log(P_U/P0) - rL) / 3.92;
+            
+            // Kappa (Dynamic Spread Cost: Base 4% + Volatility penalty)
+            const kappa = PARAMS.base_spread + (0.5 * sig); 
+            
+            // Score
+            const score = mu - kappa;
+            
+            // 4. Decision
+            const winOk = score >= (PARAMS.z_score * sig);
+            const safeOk = (rL - kappa) > PARAMS.max_loss;
+            
+            let status = '除外';
+            let reason = '';
+            if(winOk && safeOk && score > 0) {
+                status = '候補';
+            } else {
+                if(!safeOk) reason = 'リスク過大';
+                else if(score <= 0) reason = 'コスト負け';
+                else reason = '期待値不足';
+            }
+
+            return {
+                symbol: coin.sym,
+                P0, P_L, P_U, P_Mean,
+                mu, sig, kappa, score,
+                status, reason,
+                history: prices.slice(-30),
+                forecast: forecastLine
+            };
+        }
+
+        // --- UI Rendering ---
+        function renderScanTable(data) {
+            const tbody = document.getElementById('scanTableBody');
+            if(!tbody) return;
+            tbody.innerHTML = '';
+            
+            data.forEach((d, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'border-b hover:bg-slate-50 transition-colors';
+                const trendId = `trend-${d.symbol}`;
+                
+                tr.innerHTML = `
+                    <td class="px-3 py-3 font-bold">${d.symbol}</td>
+                    <td class="px-3 py-3">${formatVal(d.P0)}</td>
+                    <td class="px-3 py-3 w-[100px]"><div class="h-[30px] w-full"><canvas id="${trendId}"></canvas></div></td>
+                    <td class="px-3 py-3 font-bold text-slate-700">${formatVal(d.P_Mean)}</td>
+                    <td class="px-3 py-3 text-red-500 text-[10px]">${(d.kappa*100).toFixed(2)}%</td>
+                    <td class="px-3 py-3 text-blue-600 font-bold">${(d.score*100).toFixed(2)}%</td>
+                    <td class="px-3 py-3">
+                        <span class="px-2 py-0.5 rounded text-[10px] font-bold ${d.status==='候補' ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-400'}">${d.status}</span>
+                    </td>
+                    <td class="px-3 py-3 text-[10px] text-slate-400">${d.reason}</td>
+                `;
+                tbody.appendChild(tr);
+
+                // Mini Chart
+                const canvas = document.getElementById(trendId);
+                if(canvas) {
+                    miniCharts[trendId] = new Chart(canvas, {
+                        type: 'line',
+                        data: {
+                            labels: [...Array(30).fill(''), ...Array(7).fill('')],
+                            datasets: [
+                                { data: [...d.history, null,null,null,null,null,null,null], borderColor: '#cbd5e1', borderWidth: 1.5, pointRadius: 0 },
+                                { data: [ ...Array(29).fill(null), d.history[29], ...d.forecast.slice(1)], borderColor: d.mu>0 ? '#10b981':'#ef4444', borderWidth: 1.5, borderDash: [2,2], pointRadius: 0 }
+                            ]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, scales: {x:{display:false}, y:{display:false}}, plugins:{legend:false, tooltip:false} }
+                    });
+                }
+            });
+        }
+
+        function renderTopPick(data) {
+            const candidates = data.filter(d => d.status === '候補');
+            const best = candidates.length > 0 ? candidates[0] : null; 
+            
+            const section = document.getElementById('topPickSection');
+            if(section) section.classList.remove('hidden');
+
+            if(best) {
+                safeSetText('adviceAction', "BUY");
+                safeSetClass('adviceAction', "text-4xl font-extrabold text-indigo-600");
+                safeSetText('adviceTarget', best.symbol);
+                safeSetText('adviceReasonMain', `期待リターンがコストを上回り、上昇トレンドが予測されます。`);
+                safeSetText('marketRegime', 'NORMAL');
+                safeSetText('adviceAllocation', (PARAMS.w_max*100)+'%');
+                
+                renderSimChart(best, 'BUY');
+                updateMetrics(best);
+                return best;
+            } else {
+                safeSetText('adviceAction', "WAIT");
+                safeSetClass('adviceAction', "text-4xl font-extrabold text-slate-500");
+                safeSetText('adviceTarget', "");
+                safeSetText('adviceReasonMain', "条件を満たす銘柄がありません。今は現金での様子見を推奨します。");
+                safeSetText('marketRegime', 'NORMAL');
+                safeSetText('adviceAllocation', '0%');
+                
+                const loser = data[0]; 
+                renderSimChart(loser, 'WAIT');
+                updateMetrics(loser);
+                return null;
+            }
+        }
+
+        function updateMetrics(d) {
+            if(!d) return;
+            safeSetText('metricMu', (d.mu*100).toFixed(2)+'%');
+            safeSetText('metricSigma', (d.sig*100).toFixed(2)+'%');
+            safeSetText('metricKappa', (d.kappa*100).toFixed(2)+'%');
+            safeSetText('metricScoreEnter', d.score.toFixed(4));
+        }
+
+        function renderSimChart(data, action) {
+            const ctxEl = document.getElementById('simChart');
+            if(!ctxEl) return;
+            const ctx = ctxEl.getContext('2d');
+            
+            if(simChartInstance) simChartInstance.destroy();
+
+            // Simplified Simulation for Action vs Counter-Action
+            // Base 100
+            
+            let label1, label2, range1, range2, mean1, mean2;
+            let showZone = false;
+            let zoneW = 0;
+
+            if (action === 'BUY') {
+                const cost = 100 * (data.kappa / 2); 
+                const invest = 100 - cost;
+                
+                mean1 = invest * Math.exp(data.mu);
+                const min1 = invest * (data.P_L / data.P0);
+                const max1 = invest * (data.P_U / data.P0);
+                
+                range1 = [min1, max1];
+                label1 = "Action (購入)";
+                
+                mean2 = 100;
+                range2 = [100, 100]; 
+                label2 = "Counter (現金維持)";
+                
+                showZone = true;
+                zoneW = 100 * (data.kappa/2); 
+
+            } else {
+                mean1 = 100;
+                range1 = [100, 100];
+                label1 = "Action (様子見)";
+
+                const cost = 100 * (data.kappa / 2);
+                const invest = 100 - cost;
+                mean2 = invest * Math.exp(data.mu);
+                const min2 = invest * (data.P_L / data.P0);
+                const max2 = invest * (data.P_U / data.P0);
+                range2 = [min2, max2];
+                label2 = "Counter (あえて買う)";
+            }
+
+            // Update Text UI
+            safeSetText('simActionMean', mean1.toFixed(1));
+            safeSetText('simNoActionMean', mean2.toFixed(1));
+            safeSetClass('simActionMean', `text-lg font-bold ${mean1 >= 100 ? 'text-indigo-600' : 'text-rose-600'}`);
+
+
+            const actionColor = action === 'BUY' ? '#4f46e5' : '#64748b';
+            const counterColor = action === 'BUY' ? '#94a3b8' : '#ef4444';
+
+            simChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: [label2, label1],
+                    datasets: [
+                        {
+                            label: '95%予測レンジ',
+                            data: [range2, range1],
+                            backgroundColor: [
+                                counterColor === '#ef4444' ? 'rgba(239, 68, 68, 0.2)' : 'rgba(148, 163, 184, 0.5)',
+                                'rgba(79, 70, 229, 0.5)'
+                            ],
+                            borderColor: [counterColor, actionColor],
+                            borderWidth: 1,
+                            barPercentage: 0.6,
+                            borderSkipped: false
+                        },
+                        {
+                            type: 'scatter',
+                            label: '期待値',
+                            data: [{x: mean2, y: label2}, {x: mean1, y: label1}],
+                            backgroundColor: [counterColor, actionColor],
+                            pointRadius: 6,
+                            pointStyle: 'rectRot'
+                        }
+                    ]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { 
+                            title: {display:true, text: '1週間後の資産価値 (現在=100)'},
+                            grid: { color: c => c.tick.value === 100 ? '#0f172a' : '#e2e8f0', lineWidth: c => c.tick.value===100 ? 1.5 : 1 }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        annotation: {
+                            annotations: showZone ? {
+                                box1: {
+                                    type: 'box',
+                                    xMin: 100 - zoneW, xMax: 100 + zoneW,
+                                    backgroundColor: 'rgba(200,200,200,0.1)',
+                                    borderWidth: 0
+                                }
+                            } : {}
+                        }
+                    }
+                }
+            });
+        }
+
+        // --- Utils ---
+        function formatVal(v) { return v ? Math.round(v).toLocaleString() : '-'; }
+        function getActionColor(action) { if(action === 'BUY') return 'text-indigo-600'; if(action === 'SELL') return 'text-rose-600'; if(action === 'SWITCH') return 'text-blue-600'; if(action === 'HOLD') return 'text-amber-500'; if(action === 'CASH_ONLY') return 'text-red-600'; return 'text-slate-400'; }
+        function getActionStyle(action) { if(action === 'BUY') return 'advice-buy'; if(action === 'SELL') return 'advice-sell'; if(action === 'SWITCH') return 'advice-switch'; if(action === 'HOLD') return 'advice-hold'; if(action === 'CASH_ONLY') return 'advice-cash_only'; return 'advice-no_trade'; }
+        
+        function sortScanTable(key, asc) {
+            const sorted = [...scanData].sort((a,b) => {
+                let vA = a[key], vB = b[key];
+                if(key==='symbol') return asc ? vA.localeCompare(vB) : vB.localeCompare(vA);
+                if(key==='price') { vA=a.P0; vB=b.P0; }
+                if(key==='pred') { vA=a.P_Mean; vB=b.P_Mean; }
+                return asc ? vA - vB : vB - vA;
+            });
+            renderScanTable(sorted);
+        }
+
+        function exportJSON() {
+            if (!scanData || scanData.length === 0) return;
+            const dataStr = JSON.stringify({
+                metadata: { exportedAt: new Date().toISOString() },
+                scanData: scanData,
+                adviceLog: latestAdviceLog
+            }, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url; link.download = `Coincheck_Analyst_Data_${Date.now()}.json`;
+            document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        }
+
+        function downloadLog() {
+            exportJSON();
+        }
+
+        // --- Safe DOM Helpers ---
+        function safeSetText(id, text) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = text;
+        }
+        function safeSetClass(id, className) {
+            const el = document.getElementById(id);
+            if (el) el.className = className;
+        }
+
+        // Image Copy/Download - Generic
+        async function copyImageToClipboard(btn, elementId) {
+            const el = document.getElementById(elementId);
+            if(!el) return;
+            
+            showFeedback(btn, true, 'コピー中...');
+            
+            try {
+                const canvas = await html2canvas(el, {scale:2, backgroundColor:'#ffffff'});
+                canvas.toBlob(blob => {
+                    if (!navigator.clipboard) {
+                         showFeedback(btn, false, '非対応環境');
+                         return;
+                    }
+                    navigator.clipboard.write([new ClipboardItem({'image/png': blob})])
+                        .then(()=>showFeedback(btn, true, 'コピー成功!'))
+                        .catch(err=>showFeedback(btn, false, '失敗: ' + err));
+                });
+            } catch(e) { console.error(e); showFeedback(btn, false, 'エラー'); }
+        }
+
+        async function saveAsImage(elementId, filename) {
+            const el = document.getElementById(elementId);
+            if(!el) return;
+            try {
+                const canvas = await html2canvas(el, {scale:2, backgroundColor:'#ffffff'});
+                const link = document.createElement('a');
+                link.download = `${filename}_${Date.now()}.png`;
+                link.href = canvas.toDataURL();
+                link.click();
+            } catch(e) { console.error(e); alert('保存エラー'); }
+        }
+        
+        function showFeedback(btn, success, message) {
+            const originalHtml = btn.innerHTML; // Store original
+            // Just assume icon classes for brevity or store full HTML
+            // Simpler: Just change text and revert
+            
+            const originalText = btn.innerText;
+            
+            btn.disabled = true;
+            btn.innerHTML = success ? 
+                `<i data-lucide="check" class="w-3 h-3"></i> ${message}` : 
+                `<i data-lucide="alert-circle" class="w-3 h-3"></i> ${message}`;
+            
+            // Optional: change color class logic if needed, but keeping it simple to avoid mess
+            
+            lucide.createIcons();
+
+            setTimeout(() => {
+                btn.innerHTML = originalHtml;
+                btn.disabled = false;
+                lucide.createIcons();
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
